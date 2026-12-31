@@ -228,5 +228,14 @@
 	"OutlookNext": "Next: %s · %s",
 	"OutlookNextUntil": "Next: %s · %s–%s",
 	"OutlookNow": "Now: %s",
-	"NoUpcomingSlideshow": "No further slideshow is scheduled"
+	"NoUpcomingSlideshow": "No further slideshow is scheduled",
+	"ZoomIn": "Zoom in",
+	"ZoomOut": "Zoom out",
+	"ActualSize": "Actual size",
+	"Reset": "Reset",
+	"Play": "Play",
+	"RotateLeft": "Rotate left",
+	"RotateRight": "Rotate right",
+	"FlipHorizontal": "Flip horizontal",
+	"FlipVertical": "Flip vertical"
 }

@@ -228,5 +228,14 @@
 	"OutlookNext": "Als Nächstes: %s · %s",
 	"OutlookNextUntil": "Als Nächstes: %s · %s–%s",
 	"OutlookNow": "Aktuell: %s",
-	"NoUpcomingSlideshow": "Keine weitere Diashow geplant"
+	"NoUpcomingSlideshow": "Keine weitere Diashow geplant",
+	"ZoomIn": "Vergrößern",
+	"ZoomOut": "Verkleinern",
+	"ActualSize": "Originalgröße",
+	"Reset": "Zurücksetzen",
+	"Play": "Abspielen",
+	"RotateLeft": "Nach links drehen",
+	"RotateRight": "Nach rechts drehen",
+	"FlipHorizontal": "Horizontal spiegeln",
+	"FlipVertical": "Vertikal spiegeln"
 }

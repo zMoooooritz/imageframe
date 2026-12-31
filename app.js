@@ -72,10 +72,14 @@ if (process.env.NODE_ENV === 'development') {
         skip: function(req, res) { return res.statusCode < 400 }
     }));
 }
-// Deleting many images at once sends a long list of names
-app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
+app.use(i18n.init);
+// Deleting many images at once sends a long list of names; /folders parses JSON inside libraryRouter so parse errors return JSON
+const parseJson = express.json({ limit: '1mb' });
+app.use((req, res, next) => (req.path === '/folders' || req.path.startsWith('/folders/')
+    ? next()
+    : parseJson(req, res, next)));
+app.use(express.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/assets/vendor/bootstrap/js', express.static(
     path.join(__dirname, 'node_modules', 'bootstrap', 'dist', 'js')));
@@ -88,7 +92,6 @@ app.use('/assets/vendor/bootstrap/css', express.static(
 app.use('/assets/vendor/viewerjs', express.static(
     path.join(__dirname, 'node_modules', 'viewerjs', 'dist')));
 app.use(favicon(path.join(__dirname, 'public', 'images', 'favicon.svg')));
-app.use(i18n.init);
 
 if (process.env.NODE_ENV === 'development') {
     // The picture reported by the fbi simulator is not part of the photo library

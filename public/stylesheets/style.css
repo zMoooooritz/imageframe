@@ -892,6 +892,57 @@ h2.folder-nav-title { flex: 1; min-width: 0; margin: 0; padding: 0 8px; }
     font-weight: 700;
 }
 
+/* ---------- Image viewer toolbar ---------- */
+.viewer-toolbar > ul {
+    display: inline-flex;
+    align-items: center;
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.viewer-toolbar > ul > li {
+    flex: 0 0 auto;
+}
+
+.viewer-toolbar > ul > li.viewer-save {
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 12px;
+    line-height: 1;
+}
+
+.viewer-toolbar > ul > li.viewer-save::before {
+    display: none;
+}
+
+.viewer-toolbar > ul > li.viewer-save[aria-disabled="true"] {
+    opacity: .45;
+    cursor: default;
+}
+
+.viewer-toolbar > ul > li.viewer-save[aria-disabled="true"]:hover,
+.viewer-toolbar > ul > li.viewer-save[aria-disabled="true"]:focus {
+    background-color: rgba(0, 0, 0, .5);
+}
+
+.viewer-toolbar > ul > li.viewer-save.is-dirty {
+    background-color: var(--if-accent);
+    color: var(--if-on-accent);
+}
+
+.viewer-toolbar > ul > li.viewer-save.is-dirty:hover,
+.viewer-toolbar > ul > li.viewer-save.is-dirty:focus {
+    background-color: var(--if-accent);
+    filter: brightness(1.07);
+}
+
+.viewer-toolbar > ul > li.viewer-save.is-saving {
+    opacity: .7;
+    cursor: progress;
+}
+
 /* ---------- Sticky action bar ---------- */
 .action-bar {
     display: flex;
@@ -1256,6 +1307,11 @@ h2.folder-nav-title { flex: 1; min-width: 0; margin: 0; padding: 0 8px; }
 }
 
 .toast-message.error { background: #b8352b; color: #fff; }
+
+body.viewer-open .toast-stack {
+    bottom: calc(env(safe-area-inset-bottom) + 64px);
+    z-index: 2050;
+}
 
 @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }

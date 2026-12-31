@@ -239,6 +239,64 @@ class Storage {
         }
     }
 
+    async transformImage(folder, image, options) {
+        if (!options || typeof options !== 'object' || Array.isArray(options)) {
+            throw createError(400, 'Invalid image transform');
+        }
+        const { rotate = 0, flipHorizontal = false, flipVertical = false } = options;
+        if (typeof rotate !== 'number'
+            || !Number.isInteger(rotate)
+            || rotate % 90 !== 0
+            || typeof flipHorizontal !== 'boolean'
+            || typeof flipVertical !== 'boolean') {
+            throw createError(400, 'Invalid image transform');
+        }
+
+        const normalizedRotate = ((rotate % 360) + 360) % 360;
+        this.requireImage(folder, image);
+        if (normalizedRotate === 0 && !flipHorizontal && !flipVertical) {
+            return;
+        }
+
+        await this.queueImageProcessing(async () => {
+            this.requireImage(folder, image);
+            const imagePath = this.getImagePath(folder, image);
+            sharp.cache(false);
+            const input = fs.readFileSync(imagePath);
+
+            let output;
+            try {
+                let pipeline = sharp(input).autoOrient();
+                if (flipHorizontal) {
+                    pipeline = pipeline.flop();
+                }
+                if (flipVertical) {
+                    pipeline = pipeline.flip();
+                }
+                if (normalizedRotate !== 0) {
+                    pipeline = pipeline.rotate(normalizedRotate);
+                }
+                pipeline = path.extname(image).toLowerCase() === '.png'
+                    ? pipeline.png()
+                    : pipeline.jpeg({ quality: 90 });
+                output = await pipeline.toBuffer();
+            } catch {
+                throw createError(422, 'Invalid image file');
+            }
+
+            // The image or folder may have been deleted or renamed during processing
+            this.requireImage(folder, image);
+            const temporaryPath = path.join(path.dirname(imagePath), '.' + crypto.randomBytes(16).toString('hex') + '.tmp');
+            try {
+                fs.writeFileSync(temporaryPath, output, { flag: 'wx' });
+                fs.renameSync(temporaryPath, imagePath);
+            } finally {
+                fs.rmSync(temporaryPath, { force: true });
+            }
+            fs.rmSync(this.getThumbnailDirectory(folder, image), { recursive: true, force: true });
+        });
+    }
+
     deleteImages(folder, images) {
         if (!Array.isArray(images)) {
             throw createError(400, 'Invalid image list');

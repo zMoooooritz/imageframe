@@ -736,3 +736,207 @@ test('custom slideshow minutes normalize into hours and minutes', () => {
     });
     assert.deepEqual([duration.hours, duration.minutes], [1, 30]);
 });
+
+test('image transform API matches CSS rotate/flip order, invalidates thumbnails, and validates input', async (t) => {
+    const previousEnvironment = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    const sharp = require('sharp');
+    const config = require('../util/config');
+    const storage = require('../util/storage');
+    const libraryRouter = require('../routes/library');
+    const folderPath = path.join(config.getFoldersPath(), 'transform');
+    await fs.mkdir(path.join(testDirectory, 'settings'), { recursive: true });
+    await fs.mkdir(folderPath, { recursive: true });
+    t.after(async () => {
+        if (previousEnvironment === undefined) {
+            delete process.env.NODE_ENV;
+        } else {
+            process.env.NODE_ENV = previousEnvironment;
+        }
+        await fs.rm(testDirectory, { recursive: true, force: true });
+    });
+
+    const translate = (req, res, next) => {
+        res.__ = (key) => key;
+        next();
+    };
+    const url = await serve(t, express().use(translate, libraryRouter));
+    const patch = async (route, rawBody) => {
+        const response = await fetch(url + route, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody),
+        });
+        const text = await response.text();
+        return [response.status, text ? JSON.parse(text) : null];
+    };
+
+    // 4x2 asymmetric PNG with a unique RGB color at each pixel
+    const width = 4;
+    const height = 2;
+    const sourcePixels = [
+        [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0],
+        [255, 0, 255], [0, 255, 255], [128, 64, 0], [32, 128, 192],
+    ];
+    const sourcePng = await sharp(Buffer.from(sourcePixels.flat()), {
+        raw: { width, height, channels: 3 },
+    }).png().toBuffer();
+
+    const expectedPixels = (rotate, flipHorizontal, flipVertical) => {
+        const outWidth = rotate === 90 || rotate === 270 ? height : width;
+        const outHeight = rotate === 90 || rotate === 270 ? width : height;
+        const out = Array.from({ length: outWidth * outHeight });
+        for (let y = 0; y < height; y += 1) {
+            for (let x = 0; x < width; x += 1) {
+                const x1 = flipHorizontal ? width - 1 - x : x;
+                const y1 = flipVertical ? height - 1 - y : y;
+                let dx = x1;
+                let dy = y1;
+                if (rotate === 90) {
+                    dx = height - 1 - y1;
+                    dy = x1;
+                } else if (rotate === 180) {
+                    dx = width - 1 - x1;
+                    dy = height - 1 - y1;
+                } else if (rotate === 270) {
+                    dx = y1;
+                    dy = width - 1 - x1;
+                }
+                out[dy * outWidth + dx] = sourcePixels[y * width + x];
+            }
+        }
+        return { width: outWidth, height: outHeight, pixels: out.flat() };
+    };
+
+    for (const rotate of [0, 90, 180, 270]) {
+        for (const flipHorizontal of [false, true]) {
+            for (const flipVertical of [false, true]) {
+                const filePath = path.join(folderPath, 'grid.png');
+                await fs.writeFile(filePath, sourcePng);
+                const result = await patch('/folders/transform/images/grid.png', {
+                    rotate,
+                    flipHorizontal,
+                    flipVertical,
+                });
+                assert.deepEqual(result, [204, null]);
+
+                const { data: raw, info } = await sharp(await fs.readFile(filePath))
+                    .raw()
+                    .toBuffer({ resolveWithObject: true });
+                const expected = expectedPixels(rotate, flipHorizontal, flipVertical);
+                assert.equal(info.width, expected.width, `width mismatch for r=${rotate} fh=${flipHorizontal} fv=${flipVertical}`);
+                assert.equal(info.height, expected.height, `height mismatch for r=${rotate} fh=${flipHorizontal} fv=${flipVertical}`);
+                assert.deepEqual(
+                    Array.from(raw),
+                    expected.pixels,
+                    `pixel mismatch for r=${rotate} fh=${flipHorizontal} fv=${flipVertical}`
+                );
+            }
+        }
+    }
+
+    // No-op leaves file bytes and mtime untouched
+    const gridPath = path.join(folderPath, 'grid.png');
+    await fs.writeFile(gridPath, sourcePng);
+    const beforeNoop = await fs.stat(gridPath);
+    assert.deepEqual(
+        await patch('/folders/transform/images/grid.png', { rotate: 0, flipHorizontal: false, flipVertical: false }),
+        [204, null]
+    );
+    const afterNoop = await fs.stat(gridPath);
+    assert.equal(afterNoop.mtimeMs, beforeNoop.mtimeMs);
+    assert.deepEqual(await fs.readFile(gridPath), sourcePng);
+
+    // JPEG transform swaps dimensions and invalidates cached thumbnails
+    const jpegWidth = 40;
+    const jpegHeight = 20;
+    const jpegRaw = Buffer.alloc(jpegWidth * jpegHeight * 3);
+    for (let y = 0; y < jpegHeight; y += 1) {
+        for (let x = 0; x < jpegWidth; x += 1) {
+            const offset = (y * jpegWidth + x) * 3;
+            const left = x < jpegWidth / 2;
+            const top = y < jpegHeight / 2;
+            const color = top
+                ? (left ? [255, 0, 0] : [0, 255, 0])
+                : (left ? [0, 0, 255] : [255, 255, 0]);
+            jpegRaw[offset] = color[0];
+            jpegRaw[offset + 1] = color[1];
+            jpegRaw[offset + 2] = color[2];
+        }
+    }
+    const jpegPath = path.join(folderPath, 'photo.jpg');
+    await fs.writeFile(
+        jpegPath,
+        await sharp(jpegRaw, { raw: { width: jpegWidth, height: jpegHeight, channels: 3 } })
+            .jpeg({ quality: 95 })
+            .toBuffer()
+    );
+
+    const thumbBefore = await fetch(`${url}/folders/transform/thumbnails/photo.jpg`);
+    assert.equal(thumbBefore.status, 200);
+    const thumbBeforeMeta = await sharp(Buffer.from(await thumbBefore.arrayBuffer())).metadata();
+    assert.ok(thumbBeforeMeta.width > thumbBeforeMeta.height);
+    const thumbnailDir = storage.getThumbnailDirectory('transform', 'photo.jpg');
+    const cachedFiles = await fs.readdir(thumbnailDir);
+    assert.equal(cachedFiles.length, 1);
+    const oldThumbPath = path.join(thumbnailDir, cachedFiles[0]);
+
+    assert.deepEqual(await patch('/folders/transform/images/photo.jpg', { rotate: 90 }), [204, null]);
+    assert.equal(await fs.lstat(oldThumbPath).catch(() => null), null);
+    const rotatedMeta = await sharp(await fs.readFile(jpegPath)).metadata();
+    assert.equal(rotatedMeta.format, 'jpeg');
+    assert.equal(rotatedMeta.width, jpegHeight);
+    assert.equal(rotatedMeta.height, jpegWidth);
+
+    const thumbAfter = await fetch(`${url}/folders/transform/thumbnails/photo.jpg`);
+    assert.equal(thumbAfter.status, 200);
+    const thumbAfterRaw = await sharp(Buffer.from(await thumbAfter.arrayBuffer()))
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+    assert.ok(thumbAfterRaw.info.height > thumbAfterRaw.info.width);
+    // Original bottom-left blue quadrant rotates 90 deg clockwise to top-left
+    assert.ok(thumbAfterRaw.data[2] > 200 && thumbAfterRaw.data[0] < 50 && thumbAfterRaw.data[1] < 50);
+
+    // Validation & error cases
+    for (const invalidBody of [
+        { rotate: 45 },
+        { rotate: '90' },
+        { flipHorizontal: 'yes' },
+        { flipVertical: 1 },
+        [],
+        'null',
+        '{invalid',
+    ]) {
+        assert.deepEqual(
+            await patch('/folders/transform/images/grid.png', invalidBody),
+            [400, { error: 'RequestInvalid' }]
+        );
+    }
+    for (const invalidOptions of [undefined, null, 'invalid', 123]) {
+        await assert.rejects(
+            () => storage.transformImage('transform', 'grid.png', invalidOptions),
+            { status: 400 }
+        );
+    }
+    const emptyBodyResponse = await fetch(`${url}/folders/transform/images/grid.png`, { method: 'PATCH' });
+    assert.equal(emptyBodyResponse.status, 400);
+    assert.deepEqual(await emptyBodyResponse.json(), { error: 'RequestInvalid' });
+    assert.deepEqual(
+        await patch('/folders/missing/images/grid.png', { rotate: 90 }),
+        [404, { error: 'DirectoryMissing' }]
+    );
+    assert.deepEqual(
+        await patch('/folders/transform/images/missing.png', { rotate: 90 }),
+        [404, { error: 'DirectoryMissing' }]
+    );
+    assert.deepEqual(
+        await patch('/folders/transform/images/..%2F..%2F..%2Fsettings%2Fkvstore.json', { rotate: 90 }),
+        [400, { error: 'RequestInvalid' }]
+    );
+
+    await fs.writeFile(path.join(folderPath, 'corrupt.jpg'), 'not an image');
+    assert.deepEqual(
+        await patch('/folders/transform/images/corrupt.jpg', { rotate: 90 }),
+        [422, { error: 'UploadInvalidImage' }]
+    );
+});
