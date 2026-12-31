@@ -45,6 +45,93 @@
         renderPhotos();
     }
 
+    function createViewer() {
+        const save = $('<button type="button" class="btn btn-accent position-fixed top-0 start-0 m-3" hidden>')
+            .text(ui.t('SaveOrientation'))[0];
+        let imageVersion;
+        const preview = new Viewer(grid, {
+            navbar: false,
+            url: 'data-original',
+            zIndex: 1050,
+            transition: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+            ready() {
+                preview.viewer.append(save);
+                $(preview.toolbar).on('click keydown', '.viewer-reset', (event) => {
+                    if (event.type === 'click' || event.key === 'Enter') {
+                        save.hidden = true;
+                    }
+                });
+            },
+            view(event) {
+                if (save.disabled) {
+                    event.preventDefault();
+                    return;
+                }
+                save.hidden = true;
+                imageVersion = fetch(event.detail.image.src, { method: 'HEAD', cache: 'no-store' })
+                    .then((response) => response.headers.get('X-Image-Version'))
+                    .catch(() => null);
+            },
+            rotate({ detail: { degree, originalEvent } }) {
+                if (originalEvent?.type !== 'click' && originalEvent?.type !== 'keydown') {
+                    return;
+                }
+                const { width, height } = preview.viewerData;
+                const { naturalWidth, naturalHeight, ratio } = preview.initialImageData;
+                const fit = Math.min(width / naturalHeight, height / naturalWidth) * preview.options.initialCoverage;
+                preview.zoomTo(degree % 180 === 0 ? ratio : Math.min(1, fit));
+            },
+            rotated: updateSave,
+            scaled: updateSave,
+        });
+
+        function orientation() {
+            const { rotate, scaleX, scaleY } = preview.imageData;
+            const rotation = (rotate % 360 + 360) % 360;
+            return { rotation, flipHorizontal: scaleX < 0, flipVertical: scaleY < 0 };
+        }
+
+        function updateSave() {
+            const { rotation, flipHorizontal, flipVertical } = orientation();
+            save.hidden = rotation % 90 !== 0
+                || (rotation === 0 && !flipHorizontal && !flipVertical)
+                || (rotation === 180 && flipHorizontal && flipVertical);
+        }
+
+        function setSaving(value) {
+            save.disabled = value;
+            preview.toolbar.inert = value;
+            preview.canvas.inert = value;
+        }
+
+        save.addEventListener('click', async () => {
+            const photo = preview.images[preview.index];
+            const url = photo.dataset.original.split('?')[0];
+            const edits = orientation();
+            setSaving(true);
+            const version = await imageVersion;
+            if (!version) {
+                setSaving(false);
+                ui.toast(ui.t('RequestFailed'), true);
+                return;
+            }
+            const saved = await ui.sendJson('PATCH', url, { ...edits, version });
+            setSaving(false);
+            if (!saved) {
+                return;
+            }
+
+            const suffix = '?v=' + Date.now();
+            photo.dataset.original = url + suffix;
+            photo.src = photo.src.split('?')[0] + suffix;
+            if (viewer === preview && preview.images[preview.index] === photo) {
+                preview.hide(true);
+            }
+            ui.toast(ui.t('Saved'));
+        });
+        return preview;
+    }
+
     function renderPhotos() {
         const all = images[folder] || [];
         const query = $('#photo-search').val().trim().toLocaleLowerCase();
@@ -88,7 +175,7 @@
             viewer = null;
         }
         if (!selecting && visibleImages.length > 0) {
-            viewer = new Viewer(grid, { navbar: false, url: 'data-original' });
+            viewer = createViewer();
         }
         updateSelection();
     }
