@@ -179,6 +179,8 @@
 	"SelectedCount": "%s ausgewählt",
 	"All": "Alle",
 	"AddPhotos": "Fotos hinzufügen",
+	"SaveOrientation": "Ausrichtung speichern",
+	"ImageChanged": "Das Foto wurde geändert. Lade die Seite neu und versuche es erneut.",
 	"UploadHint": "Antippen oder JPG/PNG-Dateien hierher ziehen, je max. 32 MB",
 	"UploadInto": "Hochladen nach „%s“",
 	"UploadPreparing": "Foto wird vorbereitet…",

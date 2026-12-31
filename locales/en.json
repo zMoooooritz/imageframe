@@ -178,6 +178,8 @@
 	"SelectedCount": "%s selected",
 	"All": "All",
 	"AddPhotos": "Add photos",
+	"SaveOrientation": "Save orientation",
+	"ImageChanged": "The photo has changed. Reload the page and try again.",
 	"UploadHint": "Tap or drop JPG/PNG files, up to 32 MB each",
 	"UploadInto": "Upload into “%s”",
 	"UploadPreparing": "Preparing photo…",

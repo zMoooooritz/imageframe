@@ -416,6 +416,25 @@ test('folder and image API validates requests and answers failures as JSON', asy
         [400, { error: 'RequestInvalid' }]
     );
 
+    const photo = '/folders/holiday/images/beach_day.jpg';
+    const head = await fetch(url + photo, { method: 'HEAD' });
+    const version = head.headers.get('X-Image-Version');
+    const orientation = { rotation: 90, flipHorizontal: false, flipVertical: false, version };
+    const original = await fs.readFile(path.join(config.getFoldersPath(), 'holiday', 'beach_day.jpg'));
+    for (const invalid of [undefined, { ...orientation, rotation: 45 }, { ...orientation, flipVertical: 'false' }]) {
+        assert.deepEqual(await api('PATCH', photo, invalid), [400, { error: 'RequestInvalid' }]);
+    }
+    const unchanged = { rotation: 180, flipHorizontal: true, flipVertical: true, version };
+    assert.deepEqual(await api('PATCH', photo, unchanged), [204, null]);
+    assert.deepEqual(await fs.readFile(path.join(config.getFoldersPath(), 'holiday', 'beach_day.jpg')), original);
+    assert.deepEqual(await api('PATCH', photo, orientation), [204, null]);
+    assert.deepEqual(await api('PATCH', photo, orientation), [412, { error: 'ImageChanged' }]);
+    for (const kind of ['images', 'thumbnails']) {
+        const response = await fetch(`${url}/folders/holiday/${kind}/beach_day.jpg`);
+        const { width, height } = await require('sharp')(Buffer.from(await response.arrayBuffer())).metadata();
+        assert.ok(height > width);
+    }
+
     // An image that is already gone does not keep the others from being deleted
     const names = ['gone.jpg', 'beach_day.jpg'];
     assert.deepEqual(await api('DELETE', '/folders/holiday/images', { names }), [204, null]);
@@ -424,6 +443,31 @@ test('folder and image API validates requests and answers failures as JSON', asy
     assert.deepEqual(await api('PATCH', '/folders/holiday', { name: 'summer' }), [204, null]);
     assert.deepEqual(await api('DELETE', '/folders/holiday'), [404, { error: 'DirectoryMissing' }]);
     assert.deepEqual(await api('DELETE', '/folders/summer'), [204, null]);
+});
+
+test('photo edits match the viewer when combining flips and quarter turns', async (t) => {
+    const sharp = require('sharp');
+    const storage = require('../util/storage');
+    await fs.mkdir(storage.getFolderPath('gallery'), { recursive: true });
+    t.after(() => fs.rm(testDirectory, { recursive: true, force: true }));
+
+    const file = storage.getImagePath('gallery', 'test.png');
+    const pixels = Buffer.from([1, 2, 3, 4, 5, 6]);
+    const png = await sharp(pixels, { raw: { width: 3, height: 2, channels: 1 } }).png().toBuffer();
+    for (const [rotation, flipHorizontal, flipVertical, expected] of [
+        [0, true, false, [3, 2, 1, 6, 5, 4]],
+        [0, false, true, [4, 5, 6, 1, 2, 3]],
+        [90, true, false, [6, 3, 5, 2, 4, 1]],
+        [180, false, false, [6, 5, 4, 3, 2, 1]],
+        [270, false, false, [3, 6, 2, 5, 1, 4]],
+    ]) {
+        await fs.writeFile(file, png);
+        const version = storage.getImageVersion(await fs.stat(file));
+        await storage.transformImage('gallery', 'test.png', { rotation, flipHorizontal, flipVertical, version });
+        const result = await sharp(file).extractChannel(0).raw().toBuffer();
+        assert.deepEqual([...result], expected);
+    }
+    assert.deepEqual(await fs.readdir(storage.getFolderPath('gallery')), ['test.png']);
 });
 
 test('logs endpoint returns only a bounded tail', async (t) => {

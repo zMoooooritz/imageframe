@@ -129,6 +129,7 @@ This modification provides a richer user experience but is not required for basi
 After installation, access the web interface by navigating to your device's IP address in a web browser. From there, you can:
 
 - Upload and organize your images
+- Rotate or flip a photo in the viewer, then choose **Save orientation** to update the photo and its thumbnail. Closing the viewer or switching photos without saving leaves the file unchanged.
 - Create custom slideshows
 - Set up scheduling
 - Monitor system status

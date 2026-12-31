@@ -831,6 +831,8 @@ h2.folder-nav-title { flex: 1; min-width: 0; margin: 0; padding: 0 8px; }
 
 .drop-overlay i { font-size: 3rem; color: var(--if-accent); }
 
+.viewer-container { overflow: clip; }
+
 .photo-filters {
     display: flex;
     gap: 8px;

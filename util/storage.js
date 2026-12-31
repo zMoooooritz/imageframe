@@ -136,6 +136,60 @@ class Storage {
         return this.queueImageProcessing(() => this.convertAndStore(folder, sourcePath, originalName));
     }
 
+    getImageVersion(stats) {
+        return hash(`${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`).slice(0, 16);
+    }
+
+    transformImage(folder, image, orientation) {
+        const { rotation, flipHorizontal, flipVertical, version } = orientation || {};
+        if (![0, 90, 180, 270].includes(rotation) || typeof version !== 'string'
+            || typeof flipHorizontal !== 'boolean' || typeof flipVertical !== 'boolean') {
+            throw createError(400, 'Invalid photo orientation');
+        }
+
+        return this.queueImageProcessing(async () => {
+            const sourceStats = this.requireImage(folder, image);
+            if (version !== this.getImageVersion(sourceStats)) {
+                throw createError(412, 'Image changed');
+            }
+            if ((rotation === 0 && !flipHorizontal && !flipVertical)
+                || (rotation === 180 && flipHorizontal && flipVertical)) {
+                return;
+            }
+
+            const sourcePath = this.getImagePath(folder, image);
+            sharp.cache(false);
+            let output;
+            try {
+                output = await sharp(sourcePath)
+                    .autoOrient()
+                    .flop(flipHorizontal)
+                    .flip(flipVertical)
+                    .rotate(rotation)
+                    .jpeg({ quality: 90, force: false })
+                    .toBuffer();
+            } catch {
+                throw createError(422, 'Invalid image file');
+            }
+
+            if (!isUnchanged(sourceStats, this.requireImage(folder, image))) {
+                throw createError(412, 'Image changed');
+            }
+            fs.rmSync(this.getThumbnailDirectory(folder, image), { recursive: true, force: true });
+            this.replaceFile(sourcePath, output);
+        });
+    }
+
+    replaceFile(destination, contents) {
+        const temporaryPath = path.join(path.dirname(destination), '.' + crypto.randomBytes(16).toString('hex') + '.tmp');
+        try {
+            fs.writeFileSync(temporaryPath, contents, { flag: 'wx' });
+            fs.renameSync(temporaryPath, destination);
+        } finally {
+            fs.rmSync(temporaryPath, { force: true });
+        }
+    }
+
     getThumbnailDirectory(folder, image) {
         return path.join(this.getFolderPath(folder), '.thumbnails', hash(image));
     }
@@ -143,7 +197,7 @@ class Storage {
     async getThumbnailPath(folder, image) {
         const sourceStats = this.requireImage(folder, image);
         const sourcePath = this.getImagePath(folder, image);
-        const version = hash(`${sourceStats.size}:${sourceStats.mtimeMs}:${sourceStats.ctimeMs}`).slice(0, 16);
+        const version = this.getImageVersion(sourceStats);
         const thumbnailDirectory = this.getThumbnailDirectory(folder, image);
         const thumbnailPath = path.join(thumbnailDirectory, version + '.jpg');
         if (this.getRegularFileStat(thumbnailPath)) {
@@ -174,13 +228,7 @@ class Storage {
                 throw createError(422, 'Unable to create image thumbnail');
             }
 
-            const temporaryPath = path.join(thumbnailDirectory, '.' + crypto.randomBytes(16).toString('hex') + '.tmp');
-            try {
-                fs.writeFileSync(temporaryPath, thumbnail, { flag: 'wx' });
-                fs.renameSync(temporaryPath, thumbnailPath);
-            } finally {
-                fs.rmSync(temporaryPath, { force: true });
-            }
+            this.replaceFile(thumbnailPath, thumbnail);
         });
 
         if (!isUnchanged(sourceStats, this.requireImage(folder, image))) {
